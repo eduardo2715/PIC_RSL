@@ -1,0 +1,479 @@
+Package DMS_SistemaDocumental
+
+/********************************************************
+   System definition  
+*********************************************************/
+System DMS_App "Sistema de Gestão Documental (DMS)" : Application [
+    isFinal
+    description "Sistema para gerir o ciclo de vida de documentos, desde a produção à disseminação, assegurando acesso rápido e seguro, rastreabilidade e colaboração."
+]
+
+/********************************************************
+   Terms
+*********************************************************/
+Term trm_Documento "Documento": Noun
+Term trm_Utilizador "Utilizador": Noun
+Term trm_Entidade "Entidade": Noun
+Term trm_Pasta "Pasta": Noun [synonyms "Canal"]
+Term trm_Autor "Autor": Noun
+Term trm_Revisor "Revisor": Noun
+Term trm_Moderador "Moderador": Noun
+Term trm_Gestor "Gestor": Noun
+Term trm_Metadados "Metadados": Noun
+
+/********************************************************
+   Data Enumerations
+*********************************************************/
+DataEnumeration enum_UserState "Estado do Utilizador" values(
+    Inativo, 
+    Ativo, 
+    Suspenso, 
+    Eliminado)
+
+DataEnumeration enum_DocState "Estado do Documento" values(
+    Rascunho, 
+    Submetido, 
+    EmRevisao, 
+    Publicado, 
+    Rejeitado, 
+    Inacessivel) /* Para documentos eliminados pelo Moderador */
+
+DataEnumeration enum_ContactType "Tipo de Contacto" values(
+    email, 
+    Telefone, 
+    Postal)
+
+DataEnumeration enum_OperationType "Tipo de Operação no Histórico" values(
+    Criacao, 
+    Modificacao, 
+    Eliminacao, 
+    Aprovacao, 
+    Submissao, 
+    Rejeicao, 
+    Publicacao,
+    AtribuicaoRevisor)
+
+DataEnumeration enum_ReviewResult "Resultado do Parecer" values(
+    Positivo, 
+    Negativo)
+
+DataEnumeration enum_Gender "Gênero da Pessoa" values(
+    Masculino,
+    Feminino,
+    Outro)
+
+DataEnumeration enum_MaritalStatus "Estado Civil da Pessoa" values(
+    Solteiro,
+    Casado,
+    Divorciado,
+    Viuvo)
+
+/********************************************************
+   DataEntities (Information Concepts)
+*********************************************************/
+
+/* Base para Pessoa e Organização */
+DataEntity e_Entidade "Entidade (Pessoa ou Organização)" : Master [
+    attribute ID "Identificador da Entidade" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute DirigentePrincipalID "Dirigente Principal (FK Pessoa)" : Integer [constraints (multiplicity "0..1" ForeignKey(e_Pessoa) )]
+]
+
+DataEntity e_Pessoa "Pessoa" : Master [
+    isA e_Entidade
+    attribute NomeCompleto "Nome Completo" : String(150) [constraints (NotNull)]
+    attribute DataNascimento "Data de Nascimento" : Date [constraints (NotNull)]
+    attribute Idade "Idade" : Integer [constraints (Derived Check(Idade "> 0"))] /* Idade é um atributo, mas pode ser Derivado */
+    attribute Genero "Gênero" : DataEnumeration enum_Gender [constraints (NotNull)]
+    attribute EstadoCivil "Estado Civil" : DataEnumeration enum_MaritalStatus
+    attribute NumIDCivil "Número de Identificação Civil" : String(30) [constraints (NotNull Unique)]
+    attribute EnderecoPessoal "Endereço Pessoal" : Text
+]
+
+DataEntity e_Organizacao "Organização" : Master [
+    isA e_Entidade
+    attribute DesignacaoSocial "Designação Social" : String(150) [constraints (NotNull Unique)]
+    attribute Sigla "Sigla" : String(20) [constraints (NotNull Unique)]
+    attribute NumIDFiscal "Número de Identificação Fiscal" : String(30) [constraints (NotNull Unique)]
+    attribute TipoOrganizacao "Tipo de Organização" : String(50) [constraints (NotNull)]
+]
+
+DataEntity e_Contacto "Contacto de Entidade" : Master [ /* Pode ser Master ou Reference */
+    attribute ID "Identificador do Contacto" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute EntidadeID "Entidade Associada" : Integer [constraints (NotNull ForeignKey(e_Entidade onDelete CASCADE))]
+    attribute Tipo "Tipo de Contacto" : DataEnumeration enum_ContactType [constraints (NotNull)]
+    attribute Valor "Valor do Contacto (ex: email, telefone)" : String(255) [constraints (NotNull)]
+]
+
+DataEntity e_Utilizador "Utilizador do Sistema" : Master [
+    attribute ID "Identificador do Utilizador" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute Nome "Nome de Utilizador" : String(100) [constraints (NotNull)]
+    attribute email "Email do Utilizador" : Email [constraints (NotNull Unique)] /* Use 'email' conforme regra RSL */
+    attribute PalavraPasse "Palavra-Passe" : String(255) [constraints (NotNull Encrypted)]
+    attribute Estado "Estado da Conta" : DataEnumeration enum_UserState [constraints (NotNull)]
+    attribute PessoaID "Pessoa associada (Entidade)" : Integer [constraints (multiplicity "0..1" Unique ForeignKey(e_Pessoa onDelete SET_NULL) )]
+    attribute Permissoes "Permissões/Papéis" : Text
+]
+
+DataEntity e_Pasta "Pasta ou Canal de Documentos" : Master [
+    attribute ID "Identificador da Pasta" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute Nome "Nome da Pasta" : String(100) [constraints (NotNull Unique)]
+    attribute TipoDocumentos "Descrição do Tipo/Tema de Documentos" : Text
+    attribute ModeradorID "Moderador Responsável" : Integer [constraints (NotNull ForeignKey(e_Utilizador onDelete PROTECT))]
+    attribute ControloAcesso "Mecanismo de Controlo de Acesso" : Text
+]
+
+DataEntity e_Documento "Documento" : Document [
+    attribute ID "Identificador do Documento" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute Ficheiro "Conteúdo do Ficheiro" : File [constraints (NotNull)]
+    attribute Titulo "Título do Documento" : String(200) [constraints (NotNull)]
+    attribute DataCriacao "Data de Criação" : Datetime [constraints (NotNull)]
+    attribute UtilizadorCriadorID "Utilizador Criador" : Integer [constraints (NotNull ForeignKey(e_Utilizador onDelete PROTECT))]
+    attribute DataUltimaAlteracao "Data da Última Alteração" : Datetime
+    attribute UtilizadorUltimaAlteracaoID "Utilizador da Última Alteração" : Integer [constraints (multiplicity "0..1" ForeignKey(e_Utilizador onDelete SET_NULL))]
+    attribute Observacoes "Observações" : Text
+    attribute TipoFormato "Tipo de Formato (e.g., PDF, DOCX)" : String(50)
+    attribute Versao "Versão" : Decimal(2.1) [constraints (NotNull)]
+    attribute Estado "Estado do Documento" : DataEnumeration enum_DocState [constraints (NotNull)]
+    attribute PalavrasChave "Palavras-Chave" : Text
+    attribute Classificacao "Classificação" : String(100)
+    attribute PastaID "Pasta/Canal Associado" : Integer [constraints (NotNull ForeignKey(e_Pasta onDelete PROTECT))]
+]
+
+/* Tabela de associação (N:M) para manter a ordem de autoria */
+DataEntity e_Autoria "Autoria do Documento" : Transaction [
+    attribute DocumentoID "Documento" : Integer [constraints (PrimaryKey NotNull ForeignKey(e_Documento onDelete CASCADE))]
+    attribute OrdemAutoria "Ordem de Colaboração" : Integer [constraints (PrimaryKey NotNull Check(OrdemAutoria "> 0"))]
+    attribute EntidadeID "Autor Interno (Pessoa/Organização)" : Integer [constraints (multiplicity "0..1" ForeignKey(e_Entidade onDelete SET_NULL))]
+    attribute NomeAutorExterno "Nome do Autor Externo" : String(150) [constraints (multiplicity "0..1")]
+    description "Associa documentos a entidades (internas ou externas), mantendo a ordem de autoria."
+]
+
+DataEntity e_ParecerRevisao "Parecer de Revisão" : Transaction [
+    attribute ID "Identificador do Parecer" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute DocumentoID "Documento Submetido" : Integer [constraints (NotNull ForeignKey(e_Documento onDelete CASCADE))]
+    attribute RevisorID "Revisor" : Integer [constraints (NotNull ForeignKey(e_Utilizador onDelete PROTECT))]
+    attribute DataParecer "Data e Hora do Parecer" : Datetime [constraints (NotNull)]
+    attribute Parecer "Decisão do Revisor" : DataEnumeration enum_ReviewResult [constraints (NotNull)]
+    attribute Comentarios "Comentários do Revisor" : Text
+    attribute SugestoesMelhoria "Sugestões de Melhoria" : Text
+    description "Registo do parecer de um revisor sobre um documento submetido."
+]
+
+DataEntity e_OperacaoHistorico "Histórico de Operações" : Transaction [
+    attribute ID "Identificador do Registo" : Integer [constraints (PrimaryKey NotNull Unique)]
+    attribute UtilizadorID "Utilizador Envolvido" : Integer [constraints (NotNull ForeignKey(e_Utilizador onDelete PROTECT))]
+    attribute DocumentoID "Documento Alvo" : Integer [constraints (NotNull ForeignKey(e_Documento onDelete PROTECT))]
+    attribute Operacao "Operação Realizada" : DataEnumeration enum_OperationType [constraints (NotNull)]
+    attribute DataHora "Data e Hora da Operação" : Datetime [constraints (NotNull)]
+    attribute Comentarios "Comentários Adicionais" : Text
+    attribute ResultadosAcao "Resultado da Ação" : Text
+    description "Registo detalhado de todas as operações realizadas sobre os documentos."
+]
+
+
+/********************************************************
+   Stakeholders
+*********************************************************/
+Stakeholder stk_Anonimo "Utilizador Anónimo" : Person : Person_User [
+    description "Utilizador não autenticado que pode solicitar registo ou aceder a documentos públicos."
+]
+
+Stakeholder stk_Utilizador "Utilizador Registado" : Person : Person_User [
+    description "Utilizador com credenciais, acede a conteúdos restritos e colabora em processos."
+]
+
+Stakeholder stk_AutorResponsavel "Autor Responsável" : Person : Person_User [
+    isA stk_Utilizador
+    description "Utilizador que adiciona, edita e submete documentos para revisão."
+]
+
+Stakeholder stk_Revisor "Revisor" : Person : Person_User [
+    isA stk_Utilizador
+    description "Utilizador que analisa documentos submetidos, verifica conformidade e regista parecer."
+]
+
+Stakeholder stk_Moderador "Moderador" : Person : Person_Manager [
+    isA stk_Utilizador
+    description "Utilizador que coordena a revisão, atribui revisores e toma a decisão final de aprovação."
+]
+
+Stakeholder stk_Gestor "Gestor do Sistema" : Person : Person_Manager [
+    isA stk_Utilizador
+    description "Utilizador responsável pela configuração técnica e administrativa do sistema."
+]
+
+Stakeholder stk_Comunidade "Comunidade/Público" : Other : Other [
+    description "Público-alvo para documentos públicos e de livre acesso (transparência organizacional)."
+]
+
+
+/********************************************************
+   Actors
+*********************************************************/
+Actor a_Anonimo "Anónimo" : Other [
+    stakeholder stk_Anonimo
+    description "Representa o utilizador que interage com o sistema sem autenticação."
+]
+
+Actor a_Utilizador "Utilizador Registado" : User [
+    stakeholder stk_Utilizador
+    description "Qualquer utilizador autenticado no sistema."
+]
+
+Actor a_AutorResp "Autor Responsável" : User [
+    stakeholder stk_AutorResponsavel
+    description "Utilizador que tem a responsabilidade de submeter e gerir o ciclo de vida inicial de um documento."
+]
+
+Actor a_Revisor "Revisor" : User [
+    stakeholder stk_Revisor
+    description "Utilizador com a tarefa de analisar e dar parecer sobre um documento."
+]
+
+Actor a_Moderador "Moderador da Pasta" : User [
+    stakeholder stk_Moderador
+    description "Utilizador que gere a pasta de documentos e o seu processo de revisão."
+]
+
+Actor a_Gestor "Gestor do Sistema" : User [
+    stakeholder stk_Gestor
+    description "Administrador do sistema, responsável pela gestão de utilizadores e configurações."
+]
+
+Actor a_IA_Generativa "Sistema de IA Generativa" : ExternalSystem [
+    description "Sistema externo para apoio à normalização terminológica, resumo, palavras-chave e sugestão de decisão."
+]
+
+Actor a_SistemaDMS "Sistema (Tarefas Automáticas)" : ExternalSystem [
+    description "Representa o sistema que executa tarefas automáticas (e.g., notificações, decisão automática)."
+]
+
+
+/********************************************************
+   ActionTypes
+*********************************************************/
+ActionType aSignup "Sign-up" [description "Solicitar o registo de um novo utilizador no sistema."]
+ActionType aLogin "Login" [description "Autenticar o utilizador no sistema."]
+ActionType aApprove "Aprovar" [description "Aprovar um documento ou um pedido de registo."]
+ActionType aReject "Rejeitar" [description "Rejeitar um documento ou um pedido de registo."]
+ActionType aSuspend "Suspender" [description "Alterar o estado do utilizador para Suspenso."]
+ActionType aActivate "Ativar" [description "Alterar o estado do utilizador para Ativo (pode ser automático ou manual)."]
+ActionType aAdd "Adicionar" [description "Adicionar um novo documento ou pasta."]
+ActionType aModify "Modificar" [description "Alterar atributos de um documento, pasta ou utilizador."]
+ActionType aRemove "Remover" [description "Eliminar um documento ou um registo."]
+ActionType aDelegate "Delegar" [description "Delegar o papel de autor responsável a outro autor."]
+ActionType aUpload "Upload" [description "Carregar uma nova versão do ficheiro do documento."]
+ActionType aDownload "Download" [description "Descarregar a versão mais recente do documento."]
+ActionType aSubmit "Submeter" [description "Submeter o documento (versão final) para o processo de revisão."]
+ActionType aAssignReviewer "AtribuirRevisor" [description "Associar um revisor a um documento submetido."]
+ActionType aRegisterOpinion "RegistarParecer" [description "Registrar o parecer (positivo/negativo) sobre o documento."]
+ActionType aSearch "Pesquisar" [description "Realizar pesquisa textual ou por metadados."]
+ActionType aConsult "Consultar" [description "Visualizar o conteúdo de um documento publicado."]
+ActionType aExport "Exportar" [description "Exportar documento ou metadados para formatos externos."]
+ActionType aGenerate "Gerar" [description "Solicitar a geração de metadados por IA."]
+ActionType aNotify "Notificar" [description "Enviar notificação por email."]
+
+
+/********************************************************
+   UseCases (Funcionalidades e Processos de Negócio)
+*********************************************************/
+
+/* Processo: Gestão de Utilizadores */
+UseCase uc_1_SignupUser "Registo Inicial de Utilizador" : EntityCreate [
+    primaryActor a_Anonimo
+    
+    dataEntity e_Utilizador
+    actions aSignup
+    description "Um utilizador anónimo solicita o seu registo, criando uma conta no estado Inativo."
+]
+
+UseCase uc_2_ManageUserSignup "Gerir Pedido de Registo de Utilizador" : EntityUpdate [
+    primaryActor a_Gestor
+    dataEntity e_Utilizador
+    actions aApprove, aReject, aModify, aNotify /* aNotify para enviar email de ativação */
+    description "O gestor edita o pedido de registo e aprova-o ou rejeita-o, enviando email de ativação se aprovado."
+]
+
+UseCase uc_3_Login "Autenticar Utilizador" : Other [
+    primaryActor a_Utilizador
+    actions aLogin
+    description "Utilizador autentica-se no sistema com sucesso se a conta estiver no estado Ativo."
+]
+
+UseCase uc_4_ManageUserState "Gerir Estado da Conta de Utilizador" : EntityUpdate [
+    primaryActor a_Gestor
+    dataEntity e_Utilizador
+    actions aSuspend, aActivate, aRemove
+    description "O gestor pode alterar o estado de qualquer conta de utilizador (e.g., para Suspenso ou Eliminado)."
+]
+
+/* Processo: Edição e Submissão de Documentos */
+UseCase uc_5_AddDocument "Adicionar Documento" : EntityCreate [
+    primaryActor a_AutorResp
+    dataEntity e_Documento
+    actions aAdd
+    description "O autor responsável adiciona um novo documento (estado Rascunho) associado a uma Pasta."
+]
+
+UseCase uc_6_ManageAuthors "Gerir Autores e Responsabilidade" : EntitiesManage [
+    primaryActor a_AutorResp
+    dataEntity e_Autoria
+    actions aAdd, aRemove, aDelegate
+    description "O autor responsável associa outros autores (internos ou externos) e pode delegar o seu papel."
+]
+
+UseCase uc_7_UploadNewVersion "Carregar Nova Versão do Documento" : EntityUpdate [
+    primaryActor a_AutorResp
+    dataEntity e_Documento
+    actions aUpload, aDownload
+    description "Autores interagem para carregar nova versão do documento (apenas no estado Rascunho)."
+]
+
+UseCase uc_8_SubmitDocument "Submeter Documento para Revisão" : EntityUpdate [
+    primaryActor a_AutorResp
+    dataEntity e_Documento
+    actions aSubmit, aGenerate /* Opcional: integração com IA para metadados */
+    description "O autor responsável submete a última versão do documento para validação. O estado muda para Submetido."
+]
+
+/* Processo: Revisão e Publicação de Documentos */
+UseCase uc_9_AssignReviewers "Atribuir Revisores ao Documento" : EntityUpdate [
+    primaryActor a_Moderador
+    dataEntity e_Documento
+    actions aAssignReviewer, aNotify
+    description "O moderador atribui pelo menos dois revisores a um documento Submetido. O estado muda para Em Revisão."
+]
+
+UseCase uc_10_RegisterReviewOpinion "Registar Parecer de Revisão" : EntityCreate [
+    primaryActor a_Revisor
+    dataEntity e_ParecerRevisao
+    actions aRegisterOpinion
+    description "O revisor analisa o documento e regista o seu parecer (Positivo/Negativo) e comentários."
+]
+
+UseCase uc_11_AutomaticDecision "Decisão Automática de Revisão" : EntityUpdate [
+    primaryActor a_SistemaDMS
+    dataEntity e_Documento
+    actions aApprove, aReject, aNotify
+    description "O sistema decide automaticamente se todos os pareceres são positivos (Aprovar) ou negativos (Rejeitar)."
+]
+
+UseCase uc_12_FinalModeratorDecision "Decisão Final do Moderador" : EntityUpdate [
+    primaryActor a_Moderador
+    dataEntity e_Documento
+    actions aApprove, aReject, aNotify
+    description "O moderador toma a decisão final nos casos em que a decisão automática não é aplicada (pareceres mistos)."
+]
+
+/* Processo: Disseminação de Documentos */
+UseCase uc_13_SearchAndConsult "Pesquisa e Consulta de Documentos" : EntityRead [
+    primaryActor a_Anonimo
+    dataEntity e_Documento
+    actions aSearch, aConsult
+    description "Permite a utilizadores autenticados e anónimos (para públicos) pesquisar e consultar documentos publicados."
+]
+
+UseCase uc_14_ExportDocuments "Exportar Documentos e Metadados" : Other [
+    primaryActor a_Utilizador
+    dataEntity e_Documento
+    actions aExport
+    description "Permite a exportação de documentos e metadados para diferentes formatos."
+]
+
+UseCase uc_15_EliminateDocument "Eliminar Documento" : EntityDelete [
+    primaryActor a_Moderador
+    dataEntity e_Documento
+    actions aRemove
+    description "O moderador pode eliminar um documento, tornando-o inacessível."
+]
+
+/* Processo: Configuração e Gestão do Sistema */
+UseCase uc_16_ManageFolders "Gestão de Pastas/Canais" : EntitiesManage [
+    primaryActor a_Gestor
+    dataEntity e_Pasta
+    actions aAdd, aModify, aRemove
+    description "O gestor administra as pastas, definindo temas e associando moderadores."
+]
+
+UseCase uc_17_ConfigSystem "Configuração de Parâmetros do Sistema" : Other [
+    primaryActor a_Gestor
+    actions aModify
+    description "Administração de permissões, formatos aceites, políticas de retenção e regras de segurança."
+]
+
+
+/********************************************************
+   State Machines
+*********************************************************/
+
+StateMachine stm_UserState "Ciclo de Vida do Utilizador" : Simple [
+    dataEntity e_Utilizador
+    
+    state Inativo "Conta Inativa (Aguardando Aprovação)" isInitial
+    useCase uc_1_SignupUser action aSignup
+    nextState Inativo // Self-transition: Utilizador solicita registo, mas a conta permanece Inativa.
+    useCase uc_2_ManageUserSignup action aApprove
+    nextState Ativo
+    useCase uc_4_ManageUserState action aRemove
+    nextState Eliminado
+    
+    state Ativo "Conta Ativa (Pode Autenticar)"
+    useCase uc_4_ManageUserState action aSuspend
+    nextState Suspenso
+    useCase uc_4_ManageUserState action aRemove
+    nextState Eliminado
+    
+    state Suspenso "Conta Suspensa (Não pode Autenticar)"
+    useCase uc_4_ManageUserState action aActivate
+    nextState Ativo
+    useCase uc_4_ManageUserState action aRemove
+    nextState Eliminado
+    
+    state Eliminado "Conta Eliminada" isFinal // R3: Estado terminal.
+]
+
+StateMachine stm_DocumentState "Ciclo de Vida do Documento" : Simple [
+    dataEntity e_Documento
+    
+    state Rascunho "Documento em fase de Edição pelo Autor" isInitial
+    useCase uc_5_AddDocument action aAdd
+    nextState Rascunho // Permite edição ou adição
+    useCase uc_7_UploadNewVersion action aUpload
+    nextState Rascunho // Permite upload de nova versão
+    useCase uc_8_SubmitDocument action aSubmit
+    nextState Submetido
+    useCase uc_15_EliminateDocument action aRemove
+    nextState Inacessivel
+    
+    state Submetido "Documento Submetido, Aguardando Atribuição de Revisores"
+    useCase uc_9_AssignReviewers action aAssignReviewer
+    nextState EmRevisao
+    useCase uc_15_EliminateDocument action aRemove
+    nextState Inacessivel
+    
+    state EmRevisao "Documento em Análise pelos Revisores"
+    // Decisão Automática (uc_11)
+    useCase uc_11_AutomaticDecision action aApprove
+    nextState Publicado
+    useCase uc_11_AutomaticDecision action aReject
+    nextState Rejeitado
+    // Decisão Moderador (uc_12)
+    useCase uc_12_FinalModeratorDecision action aApprove
+    nextState Publicado
+    useCase uc_12_FinalModeratorDecision action aReject
+    nextState Rejeitado
+    useCase uc_15_EliminateDocument action aRemove
+    nextState Inacessivel
+    
+    state Publicado "Documento Aprovado e Disponível para Consulta"
+    useCase uc_15_EliminateDocument action aRemove
+    nextState Inacessivel
+    
+    state Rejeitado "Documento Rejeitado, Retorna ao Autor para Modificação"
+    useCase uc_8_SubmitDocument action aSubmit // Re-submissão
+    nextState Submetido
+    useCase uc_15_EliminateDocument action aRemove
+    nextState Inacessivel
+    
+    state Inacessivel "Documento Eliminado (Terminal)" isFinal // R3: Estado terminal.
+]

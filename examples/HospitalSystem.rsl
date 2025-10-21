@@ -1,0 +1,150 @@
+Package HospitalSystem
+
+/********************************************************
+   System definition  
+*********************************************************/
+System Hospital_App "Hospital Management System (Application Level)" : Application [ isFinal ]
+
+/********************************************************
+   Terms
+*********************************************************/
+Term trm_Patient "Patient": Noun [synonyms "Client"]
+Term trm_Doctor "Doctor": Noun [synonyms "Physician"]
+Term trm_Appointment "Appointment": Noun
+Term trm_Prescription "Prescription": Noun
+Term trm_Bill "Bill": Noun
+
+/********************************************************
+   Linguistic Rules
+*********************************************************/
+LinguisticRule lr_Actor_Name "Actor name" : Morphology [  
+ property Actor.name
+ pattern (Noun | ProperNoun)
+ severity Error
+ description "Actor name must be a noun"
+]
+
+LinguisticRule lr_UseCase_Name "UseCase name" : Morphology [
+ property UseCase.name
+ pattern Verb + DataEntity.name 
+ severity Error
+ description "UseCase name must be a verb phrase with DataEntity"
+]
+
+/********************************************************
+   Enumerations
+*********************************************************/
+DataEnumeration enum_AppointmentStatus "Appointment Status" values(Scheduled, Completed, Cancelled, NoShow)
+DataEnumeration enum_PaymentMethod "Payment Method" values(Cash, Card, transfer, Insurance)
+DataEnumeration enum_PrescriptionType "Prescription Type" values(Medication, Exam, Therapy)
+
+/********************************************************
+   DataEntities
+*********************************************************/
+DataEntity e_Patient "Patient" : Master [
+  attribute PatientID "Patient ID" : Integer [constraints (PrimaryKey NotNull Unique)]
+  attribute Name "Patient Name" : String(100) [constraints (NotNull)]
+  attribute email "Patient Email" : String(100) [constraints (NotNull Unique Check(email "LIKE %@%"))]
+  attribute BirthDate "Birth Date" : Date [constraints (NotNull)]
+  attribute Address "Address" : Text
+]
+
+DataEntity e_Doctor "Doctor" : Master [
+  attribute DoctorID "Doctor ID" : Integer [constraints (PrimaryKey NotNull Unique)]
+  attribute Name "Doctor Name" : String(100) [constraints (NotNull)]
+  attribute Speciality "Speciality" : String(100) [constraints (NotNull)]
+  attribute email "Doctor Email" : String(100) [constraints (NotNull Unique)]
+]
+
+DataEntity e_Appointment "Appointment" : Transaction [
+  attribute AppointmentID "Appointment ID" : Integer [constraints (PrimaryKey NotNull Unique)]
+  attribute PatientID "Patient ID" : Integer [constraints (NotNull ForeignKey(e_Patient))]
+  attribute DoctorID "Doctor ID" : Integer [constraints (NotNull ForeignKey(e_Doctor))]
+  attribute DateTime "Appointment DateTime" : Datetime [constraints (NotNull)]
+  attribute Status "Status" : DataEnumeration enum_AppointmentStatus [defaultValue "Scheduled" constraints (NotNull)]
+]
+
+DataEntity e_Prescription "Prescription" : Document [
+  attribute PrescriptionID "Prescription ID" : Integer [constraints (PrimaryKey NotNull Unique)]
+  attribute AppointmentID "Appointment ID" : Integer [constraints (NotNull ForeignKey(e_Appointment))]
+  attribute Type "Type" : DataEnumeration enum_PrescriptionType [constraints (NotNull)]
+  attribute Notes "Notes" : Text
+]
+
+DataEntity e_Bill "Bill" : Document [
+  attribute BillID "Bill ID" : Integer [constraints (PrimaryKey NotNull Unique)]
+  attribute AppointmentID "Appointment ID" : Integer [constraints (NotNull ForeignKey(e_Appointment))]
+  attribute Amount "Amount" : Decimal(12.2) [constraints (NotNull)]
+  attribute PaymentMethod "Payment Method" : DataEnumeration enum_PaymentMethod [constraints (NotNull)]
+  attribute PaidDate "Paid Date" : Datetime
+]
+
+/********************************************************
+   Stakeholders
+*********************************************************/
+Stakeholder stk_Patient "Patient" : Person : Person_User
+Stakeholder stk_Doctor "Doctor" : Person : Person_User
+Stakeholder stk_Admin "Administrator" : Person : Person_User
+
+/********************************************************
+   Actors
+*********************************************************/
+Actor a_Patient "Patient" : User [stakeholder stk_Patient description "Can book appointments, view prescriptions and bills"]
+Actor a_Doctor "Doctor" : User [stakeholder stk_Doctor description "Can manage appointments and issue prescriptions"]
+Actor a_Admin "Administrator" : User [stakeholder stk_Admin description "Can manage users, doctors, and billing"]
+
+/********************************************************
+   ActionTypes
+*********************************************************/
+ActionType aBook "Book" [description "Book a new Appointment"]
+ActionType aCancel "Cancel" [description "Cancel an Appointment"]
+ActionType aComplete "Complete" [description "Mark Appointment as completed"]
+ActionType aIssue "Issue" [description "Issue a Prescription"]
+ActionType aPay "Pay" [description "Pay a Bill"]
+
+/********************************************************
+   UseCases
+*********************************************************/
+// Patient books appointments
+UseCase uc_1_BookAppointment "Book Appointment" : EntityCreate [
+  primaryActor a_Patient
+  dataEntity e_Appointment
+  actions aBook
+]
+
+// Doctor completes appointments
+UseCase uc_2_CompleteAppointment "Completes Appointment" : EntityUpdate [
+  primaryActor a_Doctor
+  dataEntity e_Appointment
+  actions aComplete
+]
+
+// Doctor issues prescriptions
+UseCase uc_3_IssuePrescription "Issue Prescription" : EntityCreate [
+  primaryActor a_Doctor
+  dataEntity e_Prescription
+  actions aIssue
+]
+
+
+UseCase uc_4_BookAppointment "Book Appointment" : EntityCreate [
+    primaryActor a_Patient 
+    description "" 
+]
+
+StateMachine stm_Appointment :Simple [
+    dataEntity e_Appointment
+    state Created  isInitial
+    state Draft  useCase uc_1_BookAppointment action aCreate
+    state Booked 
+    state Concluded  isFinal
+]
+
+
+// Patient pays bill
+/*// Admin manages doctors
+UseCase uc_5_ManageDoctors "Manage Doctors" : EntitiesManage [
+  primaryActor a_Admin
+  dataEntity e_Doctor
+  actions aCreate, aRead, aUpdate, aDelete
+]*/
